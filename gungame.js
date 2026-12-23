@@ -130,16 +130,19 @@ let pid = 0, dernierPid = 0, journal = null, partie = null, tour = 0;
 const joueurs = new Map();                                              // canal -> joueur
 let kills = new Map();                                                  // nom -> kills de la partie
 const cmd = (c) => envoyer(pid, c);
-const niveau = (j) => Math.min(kills.get(j.nom) || 0, partie.armes.length - 1);
+let cible = null, bonus = 0;                                            // entraînement : la cible debout, et les cibles déjà tuées
+const total = (j) => (kills.get(j.nom) || 0) + bonus;
+const niveau = (j) => Math.min(total(j), partie.armes.length - 1);
 
 function sauver() {
   const ids = (t) => t.map((a) => a.id);
-  fs.writeFileSync(ETAT, JSON.stringify({ pid, commencee: partie.commencee, armes: ids(partie.armes), remplacants: ids(partie.remplacants) }));
+  fs.writeFileSync(ETAT, JSON.stringify({ pid, commencee: partie.commencee, bonus, armes: ids(partie.armes), remplacants: ids(partie.remplacants) }));
 }
 
 function nouvellePartie() {
   partie = { ...tirer(config.kills), commencee: false, finie: false };
   kills = new Map();
+  bonus = 0;
   for (const j of joueurs.values()) j.niveau = -1;
   sauver();
   log(`nouvelle liste : ${partie.armes.map((a, i) => `${i + 1}. ${a.nom}`).join(', ')}`);
@@ -153,6 +156,7 @@ function reprendre() {
     if (e.pid !== pid || armes.length !== config.kills || armes.includes(undefined)) return false;
     partie = { armes, remplacants: e.remplacants.map((i) => par.get(i)).filter(Boolean), commencee: e.commencee, finie: false };
     kills = new Map();
+    bonus = e.bonus || 0;
     log('partie reprise avec la même liste');
     return true;
   } catch { return false; }
@@ -233,6 +237,54 @@ async function lireScores() {
   }
 }
 
+// ------------------------------------------------------------ entraînement : un joueur seul a une cible devant lui, qui compte comme un kill
+// La cible est un chasseur sans joueur (« give HunterBasic »). Le FFA ne compte pas sa mort, donc on lit nous-mêmes son état de santé.
+const SANTE = '2ac2a9ce-5fe1-4c73-b2cf-bcffc1efff6a', EN_VIE = 'fa2300bc-8635-4162-a66d-db22ed2d112f';     // hunters.xml : Server_Health, état Life
+const RENDRE_VULNERABLE = 'b3ce381f-b2e0-448d-a897-3aeb2013ddd5';       // sans ce signal, un chasseur sans joueur reste invulnérable
+
+async function retirerCible() {
+  const c = cible;
+  cible = null;
+  if (c) await cmd(`levelprobe remove ${c.entite}`);
+}
+
+async function poserCible(j) {
+  if (!/\(hunter \d+[),].*alive/.test(await cmd(`health #${j.canal}`))) return;
+  // Un chasseur sans [nom de joueur] est une cible laissée par un lancement précédent.
+  const chercher = async () => [...(await cmd('editor objects')).matchAll(/^object (\d+) 0 \d+ (\d+) HunterBasic\r?$/gm)].map((m) => ({ objet: m[1], entite: m[2] }));
+  for (const vieille of await chercher()) await cmd(`levelprobe remove ${vieille.entite}`);
+  const r = await cmd(`give #${j.canal} HunterBasic`), entite = (r.match(/entity (\d+) at/) || [])[1];
+  const nouvelle = entite && (await chercher()).find((c) => c.entite === entite);
+  if (!nouvelle) throw new Error('cible non posée : ' + r.trim().slice(0, 150));
+  cible = nouvelle;
+  await cmd(`editor signal ${cible.objet} ${RENDRE_VULNERABLE}`);
+}
+
+async function entrainer() {
+  if (joueurs.size !== 1) {
+    if (joueurs.size > 1 && (cible || bonus)) {
+      log('un autre joueur est là : fin de l’entraînement, seuls les vrais kills comptent');
+      await retirerCible();
+      bonus = 0;
+      sauver();
+    }
+    return;
+  }
+  const [j] = joueurs.values();
+  if (!cible) return poserCible(j);
+  const etat = ((await cmd(`editor inspect ${cible.objet}`)).match(new RegExp(`^machine ${SANTE} (\\S+)`, 'm')) || [])[1];
+  if (etat === EN_VIE) return;
+  if (!etat) { cible = null; return; }                                  // disparue sans être tuée (changement de carte)
+  await retirerCible();
+  if (total(j) + 1 >= partie.armes.length) {
+    log('entraînement : toute la liste est passée, on recommence à la première arme');
+    await dire('big', `#${j.canal}`, 'Entraînement terminé : toutes les armes sont passées');
+    bonus = -(kills.get(j.nom) || 0);
+  } else bonus++;
+  sauver();
+  log(`${j.nom} tue la cible d’entraînement`);
+}
+
 async function connecter() {
   const p = pidServeur();
   if (!p) return false;
@@ -240,6 +292,7 @@ async function connecter() {
   pid = p;
   if (pid === dernierPid) return true;                                  // il n'avait que cessé de répondre un moment (chargement)
   joueurs.clear();
+  cible = null;
   journal = new Journal(path.join(json(path.join(LAUNCHER, 'hunt_sandbox_launcher.json')).sandboxDir, 'USER_server', 'sandbox.log'));
   log('serveur trouvé, pid', pid);
   if (!reprendre()) nouvellePartie();
@@ -253,6 +306,7 @@ async function boucle() {
   const liste = await cmd('players');
   if (/no level is running/.test(liste)) {                              // changement de carte : la partie suivante a sa propre liste
     joueurs.clear();
+    cible = null;
     if (partie.commencee) nouvellePartie();
     return;
   }
@@ -268,6 +322,7 @@ async function boucle() {
   }
   for (const c of joueurs.keys()) if (!presents.has(c)) joueurs.delete(c);
   if (tour % 4 === 0) await lireScores();
+  if (config.entrainement && tour % 4 === 2) await entrainer();
   const tous = [...joueurs.values()];
   for (const j of tous) if (j.niveau !== niveau(j)) await equiper(j);
   const aVoir = tous.filter((j) => j.aVerifier);
@@ -296,5 +351,12 @@ async function principal() {
   }
 }
 
-if (require.main === module) principal().catch((e) => { console.error(e.message); process.exit(1); });
+// Pour lancer_gungame.bat : code 0 si le serveur GunGame tourne déjà, pour ne pas ouvrir une deuxième fenêtre.
+function serveurLance() {
+  const p = pidServeur();
+  try { return !!p && process.kill(p, 0); } catch (e) { return e.code === 'EPERM'; }
+}
+
+if (process.argv.includes('--serveur-lance')) process.exit(serveurLance() ? 0 : 1);
+else if (require.main === module) principal().catch((e) => { console.error(e.message); process.exit(1); });
 else module.exports = { evenement, inventaire, tirer, kit, catalogue };

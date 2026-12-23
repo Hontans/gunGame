@@ -1,7 +1,7 @@
 'use strict';
 // node test/test.js : fait tourner gungame.js contre un FAUX serveur (dossier temporaire, autres pipes). N'envoie rien au vrai jeu.
 const assert = require('assert'), fs = require('fs'), net = require('net'), os = require('os'), path = require('path');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const { evenement, inventaire, tirer, kit, catalogue } = require('../gungame.js');
 
 const RACINE = path.join(__dirname, '..'), DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'gungame-'));
@@ -11,7 +11,7 @@ const FENETRE = path.join(DIR, 'launcher', 'hunt_sandbox_server.log'), MODES = p
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- faux serveur : mêmes réponses et mêmes lignes de journal que celles relevées dans les parties du prop hunt
-const jeu = { niveau: true, match: false, joueurs: new Map(), messages: [], recharges: 0, refuses: new Set(), cvars: [] };
+const jeu = { niveau: true, match: false, joueurs: new Map(), messages: [], recharges: 0, refuses: new Set(), cvars: [], cibles: new Map(), numero: 500 };
 const ligne = (f, t) => fs.appendFileSync(f, `[2026-12-23 23:00:00] [INFO ] ${t}\r\n`);
 const ffa = (t) => ligne(JOURNAL, '[ffa] ' + t);
 const montrer = (j) => {
@@ -25,6 +25,14 @@ function repondre(c) {
   if (!jeu.niveau) return 'error: no level is running';
   if (c === 'players') return ['ok', ...[...jeu.joueurs].map(([n, j]) => `${n}\t${j.nom}\tid${n}\t${j.etat}\t1\t-`)].join('\n');
   if (c === 'ffa scores') return jeu.match ? ['ok', ...[...jeu.joueurs.values()].map((j) => `${j.nom}: ${j.kills} kills, 0 deaths, 0 suicides`)].join('\n') : 'error: free-for-all is not running';
+  if (mot === 'give') { const n = ++jeu.numero; jeu.cibles.set(n, { vivante: true, vulnerable: false }); return `ok\n${b}: entity ${n} at 1.0 2.0 3.0, in front of '${a}'`; }
+  if (c === 'editor objects') return ['ok', 'classes 1', 'class 0 53b6db2c HunterBasic', ...[...jeu.joueurs].map(([n, j]) => `object ${n} 0 135 ${n} HunterBasic[${j.nom}]`), ...[...jeu.cibles.keys()].map((n) => `object ${n + 1000} 0 135 ${n} HunterBasic`), 'object 9 0 241 9 HunterBasic_PlayAreaConfinerProcess'].join('\n');
+  if (mot === 'editor' && a === 'signal') { jeu.cibles.get(b - 1000).vulnerable = reste[0] === 'b3ce381f-b2e0-448d-a897-3aeb2013ddd5'; return 'ok'; }
+  if (mot === 'editor' && a === 'inspect') {
+    const x = jeu.cibles.get(b - 1000);
+    return x ? `ok\nmachine 1a6e4094-4d60-45f5-b1fa-42f66986a12d none\nmachine 2ac2a9ce-5fe1-4c73-b2cf-bcffc1efff6a ${x.vivante ? 'fa2300bc-8635-4162-a66d-db22ed2d112f' : '1a2538a8-f93c-4563-bae4-6bb0272cd9f1'}\nvariable x b:0` : 'error: no object';
+  }
+  if (mot === 'levelprobe' && a === 'remove') return jeu.cibles.delete(+b) ? 'ok' : 'error: no entity';
   if (mot === 'health') return `ok\n${qui(a).nom} (hunter 77): ${qui(a).vivant ? 'alive' : 'dead'}, 150`;
   if (mot === 'restock') { jeu.recharges++; return 'ok'; }
   if (mot === 'message') { jeu.messages.push([a, b, reste.join(' ')]); return 'ok'; }
@@ -83,7 +91,7 @@ const ok = (t) => console.log('ok  ', t);
   // ---- partie complète
   for (const d of [path.dirname(JOURNAL), path.dirname(MODES)]) fs.mkdirSync(d, { recursive: true });
   fs.copyFileSync(path.join(RACINE, 'armes.json'), path.join(DIR, 'armes.json'));
-  fs.writeFileSync(path.join(DIR, 'config.json'), JSON.stringify({ kills: KILLS, minutes: 120, respawn_secondes: 5, trousse_de_soin: true, munitions_infinies: true }));
+  fs.writeFileSync(path.join(DIR, 'config.json'), JSON.stringify({ kills: KILLS, minutes: 120, respawn_secondes: 5, trousse_de_soin: true, munitions_infinies: true, entrainement: true }));
   fs.writeFileSync(path.join(DIR, 'launcher', 'hunt_sandbox_launcher.json'), JSON.stringify({ sandboxDir: SANDBOX }));
   fs.writeFileSync(MODES, JSON.stringify({ free_for_all: { submode: 'banish_mode', kill_limit: 20, match_minutes: 15, ai: true } }));
   fs.writeFileSync(JOURNAL, ''); fs.writeFileSync(FENETRE, '');
@@ -146,6 +154,39 @@ const ok = (t) => console.log('ok  ', t);
   debut(); await pause(150);
   assert.deepStrictEqual(etat().armes, suite);
   ok('fin à 5 kills, puis nouvelle liste et tout le monde repart de zéro');
+
+  // ---- entraînement
+  assert.strictEqual(jeu.cibles.size, 0, 'une cible est apparue alors que plusieurs joueurs étaient là');
+  jeu.joueurs.delete(5);
+  const cible = () => [...jeu.cibles.values()].find((c) => c.vivante && c.vulnerable);
+  await attendre('cible devant le joueur seul', cible);
+  await pause(300);
+  assert.strictEqual(jeu.cibles.size, 1); assert.ok(porte(4, suite[0]));
+  cible().vivante = false;
+  await attendre('2e arme après la cible', () => porte(4, suite[1]));
+  await attendre('nouvelle cible', () => cible() && jeu.cibles.size === 1);
+  await pause(200); assert.ok(porte(4, suite[1]));
+  await arreter(); lancer();
+  await attendre('reprise de l’entraînement', () => (sortie.match(/partie reprise/g) || []).length === 2 && cible() && jeu.cibles.size === 1);
+  await pause(200); assert.ok(porte(4, suite[1]));
+  cible().vivante = false;
+  await attendre('3e arme', () => porte(4, suite[2]));
+  await attendre('cible suivante', cible);
+  entrer(5, 'Bob');
+  await attendre('retour à zéro', () => porte(4, suite[0]) && porte(5, suite[0]) && jeu.cibles.size === 0);
+  tuer(5, 4);
+  await attendre('vrai kill après l’entraînement', () => porte(5, suite[1])); assert.ok(porte(4, suite[0]));
+  jeu.joueurs.delete(5);
+  for (let k = 1; k < KILLS; k++) { await attendre('cible', cible); cible().vivante = false; await attendre(`arme ${k + 1}`, () => porte(4, suite[k])); }
+  await attendre('dernière cible', cible); cible().vivante = false;
+  await attendre('liste finie, retour à la première arme', () => porte(4, suite[0]));
+  ok('joueur seul : une cible à la fois, qui donne l’arme suivante ; plus rien ne compte dès qu’un ami arrive');
+
+  const lance = () => spawnSync(process.execPath, [path.join(RACINE, 'gungame.js'), '--serveur-lance'], { env }).status;
+  assert.strictEqual(lance(), 1);                                        // aucun programme n'a le pid du faux serveur
+  ligne(FENETRE, `server GUI: started the server, pid ${process.pid}`); assert.strictEqual(lance(), 0);
+  ligne(FENETRE, `server GUI: started the server, pid ${PID}`);
+  ok('la fenêtre du serveur ne s’ouvre pas deux fois');
 
   const deuxieme = spawn(process.execPath, [path.join(RACINE, 'gungame.js')], { env });
   assert.strictEqual(await new Promise((r) => deuxieme.once('exit', r)), 1);

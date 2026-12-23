@@ -3,15 +3,20 @@
 Mode Gun Game par-dessus le FFA du serveur dédié : même liste d'armes et d'outils pour tous, tirée au hasard à chaque partie, un kill = l'arme suivante, premier à 50 kills gagne. Réponses en français.
 
 ## Jouer
-1. `lancer_gungame.bat` ouvre la fenêtre du serveur et le script. Laisser les deux ouvertes.
+1. `lancer_gungame.bat` ouvre la fenêtre du serveur et le script. Laisser les deux ouvertes. Pour relancer seulement le script (nouvelle version), fermer sa fenêtre et relancer le .bat : il ne rouvre pas la fenêtre du serveur si son serveur tourne.
 2. Démarrer le serveur (mode FFA). L'hôte rejoint avec `launcher\hunt_sandbox_launcher.exe`, les amis avec leur launcher habituel (rien à télécharger : aucun fichier du jeu n'est modifié).
 
 ## Fichiers
 - `gungame.js` : tout le mode. Le FFA compte les kills et finit la partie (`kill_limit`), le script tire la liste et change l'équipement avec `loadout swap`.
-- `config.json` : kills pour gagner, durée max du match, délai de respawn, trousse de soin, munitions infinies. Recopié dans `launcher\sandbox_data\gamemodes.json` au lancement du script.
+- `config.json` : kills pour gagner, durée max du match, délai de respawn, trousse de soin, munitions infinies, entraînement. Recopié dans `launcher\sandbox_data\gamemodes.json` au lancement du script.
 - `armes.json` : les armes et outils possibles (ids de `launcher\item_names.md`). Supprimer une ligne = ne plus jamais la tirer. Une seule variante par `famille` et par partie.
 - `etat.json` : liste de la partie en cours, écrite par le script (elle survit à une relance).
 - `test\test.js` : `node test\test.js`, contre un faux serveur, sans toucher au vrai jeu.
+
+## Entraînement (joueur seul)
+Avec `entrainement: true` et un seul joueur présent, le script pose une cible devant lui et la remplace à chaque kill, qui donne l'arme suivante. Dès qu'un 2e joueur arrive : cible retirée, compteur de cibles à zéro, seuls les kills du FFA comptent. Après la dernière arme, retour à la première.
+- La cible est un chasseur sans joueur : `give #1 HunterBasic`, puis `editor signal <objet> b3ce381f-b2e0-448d-a897-3aeb2013ddd5` (sinon elle est invulnérable), retirée par `levelprobe remove <entité>`.
+- Sa mort se lit dans `editor inspect <objet>` : la machine `Server_Health` (2ac2a9ce...) quitte l'état `Life` (fa2300bc...).
 
 ## À savoir
 - Le launcher GunGame utilise l'installation de base `F:\games\huntModedSwap\sandbox_install`, pas celle du prop hunt.
@@ -21,7 +26,10 @@ Mode Gun Game par-dessus le FFA du serveur dédié : même liste d'armes et d'ou
 - Dépôt public `Hontans/gunGame` : `.gitignore` est une liste blanche. Jamais les fichiers du jeu ou du sandbox (exe, dll, journaux), ni d'adresse IP ou de pseudo.
 - Équipement gardé au respawn et repris au match suivant (vu dans les journaux du 22/12).
 
-## Pas encore vérifié en jeu (23/12/2026)
-- Le script contre un vrai serveur, l'affichage des messages, la limite de 120 minutes.
+## Vérifié sur le vrai serveur (23/12/2026)
+Serveur trouvé, première arme donnée à l'arrivée, 50 kills et 120 minutes acceptés, cible posée, rendue vulnérable et retirée.
+
+## Pas encore vérifié en jeu
+- L'affichage des messages à l'écran, la mort de la cible, un vrai kill entre deux joueurs.
 - Les kills à la dynamite et à la Frag Bomb comptent-ils pour le lanceur ? Sinon, le joueur reste bloqué sur cette arme : la retirer de `armes.json`.
 - Armes de jet : le script les recharge toutes les 10 s (`recharge`), à ajuster. Non incluses, faute de savoir si le kill est compté : feu, poison, pièges, Flare Pistol, abeilles.
