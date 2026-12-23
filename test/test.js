@@ -137,6 +137,7 @@ const ok = (t) => console.log('ok  ', t);
   tuer(1, 3);
   await attendre('arme refusée remplacée', () => etat().armes[2] !== interdite && porte(1, etat().armes[2]), 8000);
   armes = etat().armes;
+  jeu.refuses.clear();                                                   // la liste suivante peut la retirer
   ok('arme refusée par le serveur : remplacée pour tout le monde');
 
   await arreter(); tuer(3, 1); lancer();                                 // ce kill n'est vu par personne
