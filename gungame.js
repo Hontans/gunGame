@@ -238,9 +238,9 @@ async function lireScores() {
 }
 
 // ------------------------------------------------------------ entraînement : un joueur seul a une cible devant lui, qui compte comme un kill
-// La cible est un chasseur sans joueur (« give HunterBasic »). Le FFA ne compte pas sa mort, donc on lit nous-mêmes son état de santé.
+// La cible est un chasseur du jeu, avec le corps et la vie d'un joueur. Le FFA ne compte pas sa mort, donc on lit nous-mêmes son état de santé.
+const CIBLE = 'hunter/hunter_debug_hostile';                            // « HunterBasic » tout court est invisible chez les joueurs
 const SANTE = '2ac2a9ce-5fe1-4c73-b2cf-bcffc1efff6a', EN_VIE = 'fa2300bc-8635-4162-a66d-db22ed2d112f';     // hunters.xml : Server_Health, état Life
-const RENDRE_VULNERABLE = 'b3ce381f-b2e0-448d-a897-3aeb2013ddd5';       // sans ce signal, un chasseur sans joueur reste invulnérable
 
 async function retirerCible() {
   const c = cible;
@@ -250,14 +250,13 @@ async function retirerCible() {
 
 async function poserCible(j) {
   if (!/\(hunter \d+[),].*alive/.test(await cmd(`health #${j.canal}`))) return;
-  // Un chasseur sans [nom de joueur] est une cible laissée par un lancement précédent.
-  const chercher = async () => [...(await cmd('editor objects')).matchAll(/^object (\d+) 0 \d+ (\d+) HunterBasic\r?$/gm)].map((m) => ({ objet: m[1], entite: m[2] }));
+  // Une cible déjà là a été laissée par un lancement précédent. Les joueurs, eux, s'appellent « HunterBasic[nom] ».
+  const chercher = async () => [...(await cmd('editor objects')).matchAll(/^object (\d+) 0 \d+ (\d+) (?:HunterBasic|hunter\/hunter_debug_hostile)\r?$/gm)].map((m) => ({ objet: m[1], entite: m[2] }));
   for (const vieille of await chercher()) await cmd(`levelprobe remove ${vieille.entite}`);
-  const r = await cmd(`give #${j.canal} HunterBasic`), entite = (r.match(/entity (\d+) at/) || [])[1];
+  const r = await cmd(`give #${j.canal} ${CIBLE}`), entite = (r.match(/entity (\d+) at/) || [])[1];
   const nouvelle = entite && (await chercher()).find((c) => c.entite === entite);
   if (!nouvelle) throw new Error('cible non posée : ' + r.trim().slice(0, 150));
   cible = nouvelle;
-  await cmd(`editor signal ${cible.objet} ${RENDRE_VULNERABLE}`);
 }
 
 async function entrainer() {

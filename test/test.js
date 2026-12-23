@@ -23,14 +23,15 @@ function repondre(c) {
   if (c === 'role') return 'ok\ndedicated';
   if (mot === 'cvar') { jeu.cvars.push(`${a}=${b}`); return 'ok'; }
   if (!jeu.niveau) return 'error: no level is running';
+  const vise = c.match(/ #(\d+)/);                                       // il est parti entre deux commandes
+  if (vise && !jeu.joueurs.has(+vise[1])) return 'error: no such player';
   if (c === 'players') return ['ok', ...[...jeu.joueurs].map(([n, j]) => `${n}\t${j.nom}\tid${n}\t${j.etat}\t1\t-`)].join('\n');
   if (c === 'ffa scores') return jeu.match ? ['ok', ...[...jeu.joueurs.values()].map((j) => `${j.nom}: ${j.kills} kills, 0 deaths, 0 suicides`)].join('\n') : 'error: free-for-all is not running';
-  if (mot === 'give') { const n = ++jeu.numero; jeu.cibles.set(n, { vivante: true, vulnerable: false }); return `ok\n${b}: entity ${n} at 1.0 2.0 3.0, in front of '${a}'`; }
-  if (c === 'editor objects') return ['ok', 'classes 1', 'class 0 53b6db2c HunterBasic', ...[...jeu.joueurs].map(([n, j]) => `object ${n} 0 135 ${n} HunterBasic[${j.nom}]`), ...[...jeu.cibles.keys()].map((n) => `object ${n + 1000} 0 135 ${n} HunterBasic`), 'object 9 0 241 9 HunterBasic_PlayAreaConfinerProcess'].join('\n');
-  if (mot === 'editor' && a === 'signal') { jeu.cibles.get(b - 1000).vulnerable = reste[0] === 'b3ce381f-b2e0-448d-a897-3aeb2013ddd5'; return 'ok'; }
+  if (mot === 'give') { const n = ++jeu.numero; if (b !== 'hunter/hunter_debug_hostile') return 'error: unknown item'; jeu.cibles.set(n, { vivante: true }); return `ok\n${b}: entity ${n} at 1.0 2.0 3.0, in front of '${a}'`; }
+  if (c === 'editor objects') return ['ok', 'classes 1', 'class 0 53b6db2c HunterBasic', ...[...jeu.joueurs].map(([n, j]) => `object ${n} 0 135 ${n} HunterBasic[${j.nom}]`), ...[...jeu.cibles.keys()].map((n) => `object ${n + 1000} 0 135 ${n} hunter/hunter_debug_hostile`), 'object 9 0 241 9 hunter/hunter_debug_hostile_PlayAreaConfinerProcess'].join('\n');
   if (mot === 'editor' && a === 'inspect') {
     const x = jeu.cibles.get(b - 1000);
-    return x ? `ok\nmachine 1a6e4094-4d60-45f5-b1fa-42f66986a12d none\nmachine 2ac2a9ce-5fe1-4c73-b2cf-bcffc1efff6a ${x.vivante ? 'fa2300bc-8635-4162-a66d-db22ed2d112f' : '1a2538a8-f93c-4563-bae4-6bb0272cd9f1'}\nvariable x b:0` : 'error: no object';
+    return x ? `ok\nmachine 1a6e4094-4d60-45f5-b1fa-42f66986a12d none\nmachine 2ac2a9ce-5fe1-4c73-b2cf-bcffc1efff6a ${x.vivante ? 'fa2300bc-8635-4162-a66d-db22ed2d112f' : '52adc39c-c9ba-43ef-bffe-8d9440fbc59c'}\nvariable x b:0` : 'error: no object';
   }
   if (mot === 'levelprobe' && a === 'remove') return jeu.cibles.delete(+b) ? 'ok' : 'error: no entity';
   if (mot === 'health') return `ok\n${qui(a).nom} (hunter 77): ${qui(a).vivant ? 'alive' : 'dead'}, 150`;
@@ -158,7 +159,7 @@ const ok = (t) => console.log('ok  ', t);
   // ---- entraînement
   assert.strictEqual(jeu.cibles.size, 0, 'une cible est apparue alors que plusieurs joueurs étaient là');
   jeu.joueurs.delete(5);
-  const cible = () => [...jeu.cibles.values()].find((c) => c.vivante && c.vulnerable);
+  const cible = () => [...jeu.cibles.values()].find((c) => c.vivante);
   await attendre('cible devant le joueur seul', cible);
   await pause(300);
   assert.strictEqual(jeu.cibles.size, 1); assert.ok(porte(4, suite[0]));

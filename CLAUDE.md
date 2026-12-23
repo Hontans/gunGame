@@ -15,8 +15,9 @@ Mode Gun Game par-dessus le FFA du serveur dédié : même liste d'armes et d'ou
 
 ## Entraînement (joueur seul)
 Avec `entrainement: true` et un seul joueur présent, le script pose une cible devant lui et la remplace à chaque kill, qui donne l'arme suivante. Dès qu'un 2e joueur arrive : cible retirée, compteur de cibles à zéro, seuls les kills du FFA comptent. Après la dernière arme, retour à la première.
-- La cible est un chasseur sans joueur : `give #1 HunterBasic`, puis `editor signal <objet> b3ce381f-b2e0-448d-a897-3aeb2013ddd5` (sinon elle est invulnérable), retirée par `levelprobe remove <entité>`.
-- Sa mort se lit dans `editor inspect <objet>` : la machine `Server_Health` (2ac2a9ce...) quitte l'état `Life` (fa2300bc...).
+- La cible est un chasseur du jeu : `give #1 hunter/hunter_debug_hostile`, retirée par `levelprobe remove <entité>`. `HunterBasic` tout court est invisible chez le joueur (type Player, donc pas de corps sans joueur). Un zombie (`grunt`) marche aussi avec `give`, mais son objet disparaît en mourant.
+- Sa mort se lit dans `editor inspect <objet>` : la machine `Server_Health` (2ac2a9ce...) passe de `Life` (fa2300bc...) à `Dead` (52adc39c...). Le FFA ne la compte pas (`ffa scores` ne bouge pas).
+- Toutes les classes que `give` accepte sont dans `USER\Game.log`, lignes `[class_registry]`.
 
 ## À savoir
 - Le launcher GunGame utilise l'installation de base `F:\games\huntModedSwap\sandbox_install`, pas celle du prop hunt.
@@ -27,9 +28,9 @@ Avec `entrainement: true` et un seul joueur présent, le script pose une cible d
 - Équipement gardé au respawn et repris au match suivant (vu dans les journaux du 22/12).
 
 ## Vérifié sur le vrai serveur (23/12/2026)
-Serveur trouvé, première arme donnée à l'arrivée, 50 kills et 120 minutes acceptés, cible posée, rendue vulnérable et retirée.
+Serveur trouvé, première arme donnée à l'arrivée, 50 kills et 120 minutes acceptés, cible posée, tuée par le joueur et retirée.
 
 ## Pas encore vérifié en jeu
-- L'affichage des messages à l'écran, la mort de la cible, un vrai kill entre deux joueurs.
+- L'affichage des messages à l'écran, un vrai kill entre deux joueurs.
 - Les kills à la dynamite et à la Frag Bomb comptent-ils pour le lanceur ? Sinon, le joueur reste bloqué sur cette arme : la retirer de `armes.json`.
 - Armes de jet : le script les recharge toutes les 10 s (`recharge`), à ajuster. Non incluses, faute de savoir si le kill est compté : feu, poison, pièges, Flare Pistol, abeilles.
