@@ -5,7 +5,7 @@
     "min_spawn_distance": 15,
     "spawn_cooldown": 10,
     "first_spawn": "stock",
-    "kill_limit": 50,
+    "kill_limit": 51,
     "match_minutes": 120,
     "spawn_shot_minutes": 99,
     "ai": true,

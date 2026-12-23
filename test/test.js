@@ -11,7 +11,7 @@ const FENETRE = path.join(DIR, 'launcher', 'hunt_sandbox_server.log'), MODES = p
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- faux serveur : mêmes réponses et mêmes lignes de journal que celles relevées dans les parties du prop hunt
-const jeu = { niveau: true, match: false, joueurs: new Map(), messages: [], recharges: 0, refuses: new Set(), cvars: [], cibles: new Map(), numero: 500 };
+const jeu = { niveau: true, match: false, joueurs: new Map(), messages: [], recharges: 0, refuses: new Set(), cvars: [], cibles: new Map(), numero: 500, fins: 0 };
 const ligne = (f, t) => fs.appendFileSync(f, `[2026-12-23 23:00:00] [INFO ] ${t}\r\n`);
 const ffa = (t) => ligne(JOURNAL, '[ffa] ' + t);
 const montrer = (j) => {
@@ -34,6 +34,7 @@ function repondre(c) {
     return x ? `ok\nmachine 1a6e4094-4d60-45f5-b1fa-42f66986a12d none\nmachine 2ac2a9ce-5fe1-4c73-b2cf-bcffc1efff6a ${x.vivante ? 'fa2300bc-8635-4162-a66d-db22ed2d112f' : '52adc39c-c9ba-43ef-bffe-8d9440fbc59c'}\nvariable x b:0` : 'error: no object';
   }
   if (mot === 'levelprobe' && a === 'remove') return jeu.cibles.delete(+b) ? 'ok' : 'error: no entity';
+  if (c === 'match end') { jeu.fins++; ffa('match over (ended by an admin); scores:'); return 'ok'; }
   if (mot === 'health') return `ok\n${qui(a).nom} (hunter 77): ${qui(a).vivant ? 'alive' : 'dead'}, 150`;
   if (mot === 'restock') { jeu.recharges++; return 'ok'; }
   if (mot === 'message') { jeu.messages.push([a, b, reste.join(' ')]); return 'ok'; }
@@ -54,7 +55,7 @@ const connexions = net.createServer((s) => { s.on('error', () => {}); s.on('data
 
 const entrer = (canal, nom) => jeu.joueurs.set(canal, { nom, etat: 'playing', kills: 0, vivant: true, objets: ['1rWP0001KitDuJoueur', '4cConsumableWC0001Vitality'] });
 const tuer = (a, b) => { const j = jeu.joueurs.get(a); j.kills++; ffa(`'${j.nom}' killed '${jeu.joueurs.get(b).nom}' (${j.kills} kills)`); };
-const debut = () => { jeu.match = true; ffa(`match on 'civilwar', compound com_g_BanishModeCompound-1, ring 200 m, kill limit ${KILLS}, 120.0 minutes`); };
+const debut = () => { jeu.match = true; ffa(`match on 'civilwar', compound com_g_BanishModeCompound-1, ring 200 m, kill limit ${KILLS + 1}, 120.0 minutes`); };
 
 let enfant, sortie = '';
 const env = { ...process.env, GUNGAME_DIR: DIR, GUNGAME_PIPE: PIPE, GUNGAME_VERROU: PIPE + 'verrou', GUNGAME_TICK: '15' };
@@ -69,6 +70,7 @@ async function attendre(quoi, test, ms = 4000) {
   for (const fin = Date.now() + ms; Date.now() < fin; await pause(10)) { try { if (test()) return; } catch {} }
   throw new Error(`jamais vu : ${quoi}\n--- sortie du script ---\n${sortie}`);
 }
+const annonce = (t) => jeu.messages.some(([g, a, m]) => g === 'big' && a === 'all' && m === t);
 const ok = (t) => console.log('ok  ', t);
 
 (async () => {
@@ -98,8 +100,8 @@ const ok = (t) => console.log('ok  ', t);
   fs.writeFileSync(JOURNAL, ''); fs.writeFileSync(FENETRE, '');
   await new Promise((r) => connexions.listen(PIPE + PID, r));
   lancer();
-  await attendre('gamemodes.json réglé', () => JSON.parse(fs.readFileSync(MODES)).free_for_all.kill_limit === KILLS);
-  assert.deepStrictEqual(JSON.parse(fs.readFileSync(MODES)).free_for_all, { submode: 'banish_mode', kill_limit: KILLS, match_minutes: 120, ai: true, respawn_delay: 5, random_loadouts: false });
+  await attendre('gamemodes.json réglé', () => JSON.parse(fs.readFileSync(MODES)).free_for_all.kill_limit === KILLS + 1);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(MODES)).free_for_all, { submode: 'banish_mode', kill_limit: KILLS + 1, match_minutes: 120, ai: true, respawn_delay: 5, random_loadouts: false });
   await pause(200);
   assert.ok(!fs.existsSync(path.join(DIR, 'etat.json')), 'le script a touché un serveur que la fenêtre GunGame n’a pas démarré');
   ok('règle le FFA, et ignore un serveur qui n’est pas celui du GunGame');
@@ -147,7 +149,10 @@ const ok = (t) => console.log('ok  ', t);
   ok('script relancé en pleine partie : même liste, kills rattrapés');
 
   for (let k = jeu.joueurs.get(1).kills; k < KILLS; k++) { tuer(1, 2); if (k + 1 < KILLS) await attendre(`arme ${k + 2}`, () => porte(1, armes[k + 1])); }
-  ffa(`match over ('Alice' reached the kill limit); scores:`); await pause(150);
+  await attendre('gagnant annoncé', () => annonce('Alice a gagné la partie !'));
+  assert.strictEqual(jeu.fins, 0, 'le match s’arrête avant que le nom ait pu s’afficher');
+  await attendre('fin du match', () => jeu.fins === 1); await pause(150);
+  assert.ok(porte(1, armes[KILLS - 1])); assert.strictEqual(jeu.fins, 1);
   jeu.niveau = false; jeu.match = false; jeu.joueurs.clear();
   await attendre('nouvelle liste', () => JSON.stringify(etat().armes) !== JSON.stringify(armes));
   const suite = etat().armes;
@@ -155,7 +160,7 @@ const ok = (t) => console.log('ok  ', t);
   await attendre('tous repartent à la première arme', () => porte(4, suite[0]) && porte(5, suite[0]));
   debut(); await pause(150);
   assert.deepStrictEqual(etat().armes, suite);
-  ok('fin à 5 kills, puis nouvelle liste et tout le monde repart de zéro');
+  ok('5 kills : le nom du gagnant s’affiche, le match s’arrête, puis nouvelle liste et tout le monde repart de zéro');
 
   // ---- entraînement
   assert.strictEqual(jeu.cibles.size, 0, 'une cible est apparue alors que plusieurs joueurs étaient là');
@@ -181,7 +186,17 @@ const ok = (t) => console.log('ok  ', t);
   jeu.joueurs.delete(5);
   for (let k = 1; k < KILLS; k++) { await attendre('cible', cible); cible().vivante = false; await attendre(`arme ${k + 1}`, () => porte(4, suite[k])); }
   await attendre('dernière cible', cible); cible().vivante = false;
-  await attendre('liste finie, retour à la première arme', () => porte(4, suite[0]));
+  await attendre('fin du match d’entraînement', () => jeu.fins === 2); await pause(150);
+  assert.strictEqual(jeu.messages.filter(([, , t]) => t === 'Alice a gagné la partie !').length, 2); assert.strictEqual(jeu.cibles.size, 0);
+  jeu.niveau = false; await attendre('nouvelle liste après l’entraînement', () => JSON.stringify(etat().armes) !== JSON.stringify(suite)); jeu.niveau = true;
+  entrer(5, 'Bob'); jeu.joueurs.get(5).kills = KILLS;                    // score resté du match d'avant
+  await attendre('première arme', () => porte(4, etat().armes[0]) && porte(5, etat().armes[0])); await pause(200);
+  assert.strictEqual(jeu.fins, 2); assert.ok(porte(5, etat().armes[0]));
+  jeu.joueurs.get(5).kills = 0; debut();
+  tuer(5, 4); await attendre('kill de Bob', () => porte(5, etat().armes[1]));
+  ffa('match over (time is up); scores:');
+  await attendre('gagnant au temps', () => annonce('Temps écoulé : Bob gagne avec 1 kills')); assert.strictEqual(jeu.fins, 2);
+  ok('entraînement : même fin de partie, et au bout du temps le meilleur gagne');
   ok('joueur seul : une cible à la fois, qui donne l’arme suivante ; plus rien ne compte dès qu’un ami arrive');
 
   const lance = () => spawnSync(process.execPath, [path.join(RACINE, 'gungame.js'), '--serveur-lance'], { env }).status;

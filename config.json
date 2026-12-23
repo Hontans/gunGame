@@ -4,5 +4,5 @@
   "respawn_secondes": 5,
   "trousse_de_soin": true,
   "munitions_infinies": true,
-  "entrainement": true
+  "entrainement": false
 }

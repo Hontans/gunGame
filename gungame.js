@@ -1,7 +1,7 @@
 'use strict';
 // Gun Game pour Hunt Sandbox, par-dessus le mode FFA du serveur dédié.
 // Tout le monde suit la même liste d'armes et d'outils, tirée au hasard à chaque partie. Un kill = l'arme suivante.
-// Le FFA compte les kills et termine la partie (kill_limit) ; ce script ne fait que tirer la liste et changer l'équipement.
+// Le FFA compte les kills ; ce script tire la liste, change l'équipement, annonce le gagnant et termine le match. Le jeu relance tout seul.
 // Usage : lancer_gungame.bat (ou : node gungame.js). Aucune installation npm.
 
 const fs = require('fs'), net = require('net'), path = require('path'), crypto = require('crypto');
@@ -30,10 +30,13 @@ for (const [cle, min] of [['kills', 1], ['minutes', 1], ['respawn_secondes', 0]]
 }
 if (!Number.isInteger(config.kills) || config.kills > catalogue.length) throw new Error(`config.json : kills doit être un entier entre 1 et ${catalogue.length} (le nombre d'armes de armes.json)`);
 
+// Un kill de plus que la victoire : le jeu ne finit le match lui-même que si ce script ne l'a pas fait, et le nom du gagnant a le temps de s'afficher.
+const LIMITE_JEU = config.kills + 1;
+
 // Le jeu relit gamemodes.json au début de chaque match.
 function reglerFfa() {
   const modes = json(GAMEMODES);
-  modes.free_for_all = { ...modes.free_for_all, kill_limit: config.kills, match_minutes: config.minutes, respawn_delay: config.respawn_secondes, random_loadouts: false };
+  modes.free_for_all = { ...modes.free_for_all, kill_limit: LIMITE_JEU, match_minutes: config.minutes, respawn_delay: config.respawn_secondes, random_loadouts: false };
   fs.writeFileSync(GAMEMODES, JSON.stringify(modes, null, 2) + '\n');
 }
 
@@ -167,6 +170,22 @@ async function dire(genre, a, texte) {
   if (/^error/.test(r)) log('message non affiché :', r.trim().slice(0, 150));
 }
 
+function noterKills(nom, n) {
+  kills.set(nom, n);
+  if (n >= partie.armes.length) partie.gagnant ??= nom;
+}
+
+// Après « match end », le jeu montre les scores 10 s puis recharge la carte : la partie suivante a une nouvelle liste.
+async function terminer() {
+  partie.finie = true;
+  log(`${partie.gagnant} a gagné`);
+  await retirerCible();
+  await dire('big', 'all', `${partie.gagnant} a gagné la partie !`);
+  await pause(20 * TICK);
+  const r = await cmd('match end');
+  if (/^error/.test(r)) log('le match ne s’arrête pas :', r.trim().slice(0, 200));
+}
+
 // Une arme que le serveur refuse est remplacée dans la liste, pour tout le monde.
 function remplacer(n) {
   const nouvelle = partie.remplacants.shift();
@@ -213,16 +232,19 @@ async function traiter(e) {
   if (e.type === 'debut') {
     if (partie.commencee) nouvellePartie();
     partie.commencee = true;
+    partie.attendDebut = false;
     sauver();
-    log(`match sur ${e.carte}, premier à ${e.limite} kills`);
-    if (e.limite !== config.kills || e.minutes !== config.minutes) log(`ATTENTION : le jeu annonce ${e.limite} kills et ${e.minutes} minutes au lieu de ${config.kills} et ${config.minutes}`);
-    await dire('big', 'all', `GUN GAME : premier à ${e.limite} kills`);
+    log(`match sur ${e.carte}, premier à ${config.kills} kills`);
+    if (e.limite !== LIMITE_JEU || e.minutes !== config.minutes) log(`ATTENTION : le jeu annonce une limite de ${e.limite} kills et ${e.minutes} minutes au lieu de ${LIMITE_JEU} et ${config.minutes}`);
+    await dire('big', 'all', `GUN GAME : premier à ${config.kills} kills`);
   } else if (e.type === 'fin') {
     partie.finie = true;
     log('match terminé :', e.raison);
+    const [nom, n] = [...kills].sort((a, b) => b[1] - a[1])[0] || [];
+    if (!partie.gagnant && n) await dire('big', 'all', `Temps écoulé : ${nom} gagne avec ${n} kills`);
   } else if (e.type === 'kill') {
     partie.commencee = true;
-    kills.set(e.nom, e.kills);
+    noterKills(e.nom, e.kills);
     log(`${e.nom} tue ${e.victime} (${e.kills}/${partie.armes.length})`);
   } else if (e.type === 'respawn') {
     for (const j of joueurs.values()) if (j.nom === e.nom) j.aVerifier = true;
@@ -231,9 +253,10 @@ async function traiter(e) {
 
 // Le tableau du jeu fait foi : il rattrape un kill manqué et une relance du script.
 async function lireScores() {
+  if (partie.attendDebut) return;                                       // jamais les scores du match d'avant
   for (const l of (await cmd('ffa scores')).split(/\r?\n/)) {
     const m = l.match(/^(.*): (\d+) kills, \d+ deaths, \d+ suicides$/);
-    if (m) { kills.set(m[1], +m[2]); partie.commencee = true; }
+    if (m) { noterKills(m[1], +m[2]); partie.commencee = true; }
   }
 }
 
@@ -275,11 +298,8 @@ async function entrainer() {
   if (etat === EN_VIE) return;
   if (!etat) { cible = null; return; }                                  // disparue sans être tuée (changement de carte)
   await retirerCible();
-  if (total(j) + 1 >= partie.armes.length) {
-    log('entraînement : toute la liste est passée, on recommence à la première arme');
-    await dire('big', `#${j.canal}`, 'Entraînement terminé : toutes les armes sont passées');
-    bonus = -(kills.get(j.nom) || 0);
-  } else bonus++;
+  bonus++;
+  if (total(j) >= partie.armes.length) partie.gagnant ??= j.nom;
   sauver();
   log(`${j.nom} tue la cible d’entraînement`);
 }
@@ -306,7 +326,7 @@ async function boucle() {
   if (/no level is running/.test(liste)) {                              // changement de carte : la partie suivante a sa propre liste
     joueurs.clear();
     cible = null;
-    if (partie.commencee) nouvellePartie();
+    if (partie.commencee) { nouvellePartie(); partie.attendDebut = true; }
     return;
   }
   if (partie.finie) return;
@@ -322,6 +342,7 @@ async function boucle() {
   for (const c of joueurs.keys()) if (!presents.has(c)) joueurs.delete(c);
   if (tour % 4 === 0) await lireScores();
   if (config.entrainement && tour % 4 === 2) await entrainer();
+  if (partie.gagnant) return terminer();
   const tous = [...joueurs.values()];
   for (const j of tous) if (j.niveau !== niveau(j)) await equiper(j);
   const aVoir = tous.filter((j) => j.aVerifier);
