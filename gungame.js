@@ -238,10 +238,12 @@ async function traiter(e) {
     if (e.limite !== LIMITE_JEU || e.minutes !== config.minutes) log(`ATTENTION : le jeu annonce une limite de ${e.limite} kills et ${e.minutes} minutes au lieu de ${LIMITE_JEU} et ${config.minutes}`);
     await dire('big', 'all', `GUN GAME : premier à ${config.kills} kills`);
   } else if (e.type === 'fin') {
+    const annonce = partie.finie;                                       // terminer() a déjà affiché le nom
     partie.finie = true;
     log('match terminé :', e.raison);
     const [nom, n] = [...kills].sort((a, b) => b[1] - a[1])[0] || [];
-    if (!partie.gagnant && n) await dire('big', 'all', `Temps écoulé : ${nom} gagne avec ${n} kills`);
+    if (partie.gagnant) { if (!annonce) await dire('big', 'all', `${partie.gagnant} a gagné la partie !`); }
+    else if (n) await dire('big', 'all', `Temps écoulé : ${nom} gagne avec ${n} kills`);
   } else if (e.type === 'kill') {
     partie.commencee = true;
     noterKills(e.nom, e.kills);

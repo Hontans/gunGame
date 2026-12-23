@@ -196,7 +196,13 @@ const ok = (t) => console.log('ok  ', t);
   tuer(5, 4); await attendre('kill de Bob', () => porte(5, etat().armes[1]));
   ffa('match over (time is up); scores:');
   await attendre('gagnant au temps', () => annonce('Temps écoulé : Bob gagne avec 1 kills')); assert.strictEqual(jeu.fins, 2);
-  ok('entraînement : même fin de partie, et au bout du temps le meilleur gagne');
+  const listeBob = JSON.stringify(etat().armes);
+  jeu.niveau = false; await attendre('nouvelle liste après le temps', () => JSON.stringify(etat().armes) !== listeBob); jeu.niveau = true;
+  jeu.joueurs.get(5).kills = 0; await attendre('première arme', () => porte(5, etat().armes[0])); debut();
+  for (let k = 0; k < KILLS; k++) tuer(5, 4);
+  ffa(`match over ('Bob' reached the kill limit); scores:`);             // le jeu finit le match avant le script
+  await attendre('gagnant quand même annoncé', () => annonce('Bob a gagné la partie !')); assert.strictEqual(jeu.fins, 2);
+  ok('entraînement : même fin de partie ; le gagnant s’affiche aussi au bout du temps, ou si le jeu finit avant le script');
   ok('joueur seul : une cible à la fois, qui donne l’arme suivante ; plus rien ne compte dès qu’un ami arrive');
 
   const lance = () => spawnSync(process.execPath, [path.join(RACINE, 'gungame.js'), '--serveur-lance'], { env }).status;
