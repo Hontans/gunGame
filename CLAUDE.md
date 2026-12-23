@@ -26,11 +26,14 @@ Coupé depuis le 23/12 (test fini). Avec `entrainement: true` dans `config.json`
 - Connecteur hunt-sandbox : `games`, `run`, `inspect`, `where`... marchent sur tout serveur en donnant son `pid`. `server_gui` et `tail_log` visent toujours le launcher du prop hunt.
 - Dépôt public `Hontans/gunGame` : `.gitignore` est une liste blanche. Jamais les fichiers du jeu ou du sandbox (exe, dll, journaux), ni d'adresse IP ou de pseudo.
 - Équipement gardé au respawn et repris au match suivant (vu dans les journaux du 22/12).
+- `loadout swap` montre la nouvelle arme sans la sortir : ni tir ni visée. Le script envoie donc deux fois `signal player #<canal> bafe7cfe-47dd-46b2-952c-e4d0f8a2ff15` (CinematicModeToggle) à 0,4 s d'écart ou plus : le chasseur lâche ses armes, puis les reprend et sort la sienne. Un signal perdu laisse l'arme au sol : le script vérifie et en renvoie un. Outils et explosifs : le joueur les sort avec leur touche.
+- Sans effet sur ce blocage : `cl_autoequip`, `respawn ... in place`, `RemovePickup`, les signaux de changement d'arme (machines côté joueur).
 
 ## Vérifié sur le vrai serveur (23/12/2026)
 Serveur trouvé, première arme donnée à l'arrivée, 50 kills et 120 minutes acceptés, 22 cibles d'entraînement tuées de suite, chacune a donné l'arme suivante en une à deux secondes (armes à feu, mêlée, Bomb Lance, dynamite, Frag Bomb). `match end` recharge la carte, le joueur revient tout seul et reçoit la première arme d'une nouvelle liste.
 
 ## Pas encore vérifié en jeu
+- L'arme sortie toute seule par le script : la suite de commandes a été essayée à la main sur le vrai serveur (tir réussi), pas encore par le script lui-même.
 - Un vrai kill entre deux joueurs, et l'annonce du gagnant à 50 kills suivie de la relance (testée en deux morceaux seulement).
 - Entre joueurs, les kills à la dynamite et à la Frag Bomb comptent-ils pour le lanceur (l'entraînement ne le prouve pas) ? Sinon, le joueur reste bloqué sur cette arme : la retirer de `armes.json`.
 - Armes de jet : le script les recharge toutes les 10 s (`recharge`), à ajuster. Non incluses, faute de savoir si le kill est compté : feu, poison, pièges, Flare Pistol, abeilles.

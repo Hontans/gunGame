@@ -11,7 +11,7 @@ const FENETRE = path.join(DIR, 'launcher', 'hunt_sandbox_server.log'), MODES = p
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- faux serveur : mêmes réponses et mêmes lignes de journal que celles relevées dans les parties du prop hunt
-const jeu = { niveau: true, match: false, joueurs: new Map(), messages: [], recharges: 0, refuses: new Set(), cvars: [], cibles: new Map(), numero: 500, fins: 0 };
+const jeu = { niveau: true, match: false, joueurs: new Map(), messages: [], recharges: 0, refuses: new Set(), cvars: [], cibles: new Map(), numero: 500, fins: 0, auSol: null, signauxPerdus: 0 };
 const ligne = (f, t) => fs.appendFileSync(f, `[2026-12-23 23:00:00] [INFO ] ${t}\r\n`);
 const ffa = (t) => ligne(JOURNAL, '[ffa] ' + t);
 const montrer = (j) => {
@@ -36,6 +36,15 @@ function repondre(c) {
   if (mot === 'levelprobe' && a === 'remove') return jeu.cibles.delete(+b) ? 'ok' : 'error: no entity';
   if (c === 'match end') { jeu.fins++; ffa('match over (ended by an admin); scores:'); return 'ok'; }
   if (mot === 'health') return `ok\n${qui(a).nom} (hunter 77): ${qui(a).vivant ? 'alive' : 'dead'}, 150`;
+  if (mot === 'signal') {                                                // « signal player #1 <guid> » : lâche ses armes, puis les reprend et les sort vraiment
+    assert.strictEqual(reste[0], 'bafe7cfe-47dd-46b2-952c-e4d0f8a2ff15');
+    const j = qui(b), arme = (o) => o.startsWith('1');
+    if (jeu.signauxPerdus) { jeu.signauxPerdus--; return `ok\nhunter 77 (hunter alive) got '${c.slice(7)}'`; }
+    j.lache = !j.lache;
+    if (j.lache) { j.sol = j.objets.filter(arme); j.objets = j.objets.filter((o) => !arme(o)); if (jeu.auSol) { const f = jeu.auSol; jeu.auSol = null; f(); } }
+    else { j.objets.push(...(j.sol || [])); if (j.sol?.length) j.bloquee = false; j.sol = []; }
+    return `ok\nhunter 77 (hunter alive) got '${c.slice(7)}'`;
+  }
   if (mot === 'restock') { jeu.recharges++; return 'ok'; }
   if (mot === 'message') { jeu.messages.push([a, b, reste.join(' ')]); return 'ok'; }
   if (mot === 'loadout' && a === 'show') return montrer(qui(b));
@@ -46,7 +55,7 @@ function repondre(c) {
     const ids = (t) => t.split(',').filter(Boolean).map(Number);
     if ([...ids(m[1]), ...ids(m[2]), ...ids(m[3])].some((i) => jeu.refuses.has(i))) return 'error: refused: unknown item';
     j.objets = [...ids(m[1]).map((i) => `1rWP0001Arme${i}`), ...ids(m[2]).map((i) => (i === 29 ? '3tWT0029FirstAidKit' : `3tWT0001Outil${i}`)), ...ids(m[3]).map((i) => `4cConsumableWC0001Conso${i}`)];
-    j.changements = (j.changements || 0) + 1;
+    j.changements = (j.changements || 0) + 1; j.bloquee = !!m[1];         // l'arme est montrée, pas encore sortie
     return montrer(j);
   }
   return `error: unknown command '${c}'`;
@@ -65,11 +74,13 @@ function lancer() {
 }
 const arreter = () => new Promise((r) => { enfant.once('exit', r); enfant.kill(); if (!win) fs.rmSync(PIPE + 'verrou', { force: true }); });
 const etat = () => JSON.parse(fs.readFileSync(path.join(DIR, 'etat.json')));
-const porte = (canal, id) => jeu.joueurs.get(canal).objets.some((o) => new RegExp(`(Arme|Outil|Conso)${id}$`).test(o));
+// au sol le temps de la ressortir, l'arme est toujours celle du joueur
+const porte = (canal, id) => [...jeu.joueurs.get(canal).objets, ...(jeu.joueurs.get(canal).sol || [])].some((o) => new RegExp(`(Arme|Outil|Conso)${id}$`).test(o));
 async function attendre(quoi, test, ms = 4000) {
   for (const fin = Date.now() + ms; Date.now() < fin; await pause(10)) { try { if (test()) return; } catch {} }
   throw new Error(`jamais vu : ${quoi}\n--- sortie du script ---\n${sortie}`);
 }
+const enMain = (canal, id) => { const j = jeu.joueurs.get(canal); return porte(canal, id) && !j.bloquee && !j.lache; };
 const annonce = (t) => jeu.messages.some(([g, a, m]) => g === 'big' && a === 'all' && m === t);
 const ok = (t) => console.log('ok  ', t);
 
@@ -127,6 +138,7 @@ const ok = (t) => console.log('ok  ', t);
   await attendre('2e arme après le retour', () => porte(2, armes[1]));
   ok('un kill = l’arme suivante, pour le tueur seulement, même s’il meurt en même temps');
 
+  await attendre('armes sorties', () => enMain(1, armes[1]) && enMain(2, armes[1]) && enMain(3, armes[0]));
   jeu.joueurs.get(3).objets = ['1rWP0001ArmeRamassee'];
   await attendre('arme ramassée retirée', () => porte(3, armes[0]) && jeu.joueurs.get(3).objets.length > 1);
   jeu.joueurs.get(3).objets = ['3tWT0029FirstAidKit'];
@@ -184,7 +196,11 @@ const ok = (t) => console.log('ok  ', t);
   tuer(5, 4);
   await attendre('vrai kill après l’entraînement', () => porte(5, suite[1])); assert.ok(porte(4, suite[0]));
   jeu.joueurs.delete(5);
-  for (let k = 1; k < KILLS; k++) { await attendre('cible', cible); cible().vivante = false; await attendre(`arme ${k + 1}`, () => porte(4, suite[k])); }
+  for (let k = 1; k < KILLS; k++) {
+    await attendre('cible', cible); jeu.signauxPerdus = 1; cible().vivante = false;   // même si le jeu perd un signal
+    await attendre(`arme ${k + 1} sortie`, () => enMain(4, suite[k]));
+  }
+  jeu.signauxPerdus = 0;
   await attendre('dernière cible', cible); cible().vivante = false;
   await attendre('fin du match d’entraînement', () => jeu.fins === 2); await pause(150);
   assert.strictEqual(jeu.messages.filter(([, , t]) => t === 'Alice a gagné la partie !').length, 2); assert.strictEqual(jeu.cibles.size, 0);
@@ -199,7 +215,10 @@ const ok = (t) => console.log('ok  ', t);
   const listeBob = JSON.stringify(etat().armes);
   jeu.niveau = false; await attendre('nouvelle liste après le temps', () => JSON.stringify(etat().armes) !== listeBob); jeu.niveau = true;
   jeu.joueurs.get(5).kills = 0; await attendre('première arme', () => porte(5, etat().armes[0])); debut();
-  for (let k = 0; k < KILLS; k++) tuer(5, 4);
+  jeu.auSol = () => tuer(5, 4); tuer(5, 4);                              // un kill pendant que l'arme est au sol
+  await attendre('arme de Bob sortie', () => enMain(5, etat().armes[jeu.joueurs.get(5).kills])); jeu.auSol = null;
+  ok('la nouvelle arme est sortie, prête à tirer, même après un signal perdu ou un kill au même moment');
+  while (jeu.joueurs.get(5).kills < KILLS) tuer(5, 4);
   ffa(`match over ('Bob' reached the kill limit); scores:`);             // le jeu finit le match avant le script
   await attendre('gagnant quand même annoncé', () => annonce('Bob a gagné la partie !')); assert.strictEqual(jeu.fins, 2);
   ok('entraînement : même fin de partie ; le gagnant s’affiche aussi au bout du temps, ou si le jeu finit avant le script');

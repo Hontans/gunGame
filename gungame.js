@@ -196,10 +196,24 @@ function remplacer(n) {
   for (const j of joueurs.values()) if (j.niveau === n) j.niveau = -1;
 }
 
+// « loadout swap » montre la nouvelle arme sans la sortir : ni tir ni visée tant que le joueur n'a pas changé d'arme à la main.
+// Le signal CinematicModeToggle de son chasseur lui fait lâcher ses armes, le même signal les lui rend : le jeu ressort alors l'arme pour de bon.
+const lacherOuReprendre = (j) => cmd(`signal player #${j.canal} bafe7cfe-47dd-46b2-952c-e4d0f8a2ff15`);
+
+// Trois gestes espacés d'au moins 0,4 s (essayé avec succès à cette vitesse, pas plus vite) : lâcher, reprendre, puis vérifier que l'arme n'est pas restée au sol.
+async function degainer(j) {
+  if (Date.now() < j.geste) return;
+  j.geste = Date.now() + 1.6 * TICK;
+  if (--j.gestes) return lacherOuReprendre(j);
+  const r = await cmd(`loadout show #${j.canal}`);
+  if (!/^error/.test(r) && !inventaire(r).some((o) => j.recu.includes(o))) await lacherOuReprendre(j);
+}
+
 async function equiper(j) {
   if (Date.now() < j.attente) return;
   const sante = await cmd(`health #${j.canal}`);
   if (!/\(hunter \d+[),]/.test(sante) || !/alive/.test(sante)) return;   // mort : on réessaie à son retour
+  if (j.gestes === 2) { j.gestes = 0; await lacherOuReprendre(j); }     // un kill entre les deux gestes : l'arme d'avant est encore au sol
   const n = niveau(j), a = partie.armes[n];
   const r = await cmd(`loadout swap #${j.canal} ${kit(a)}`);
   const recu = inventaire(r).filter((o) => !estTrousse(o));
@@ -211,7 +225,7 @@ async function equiper(j) {
     return;
   }
   const change = j.niveau !== n;
-  Object.assign(j, { niveau: n, recu, echecs: 0, recharge: Date.now() });
+  Object.assign(j, { niveau: n, recu, echecs: 0, recharge: Date.now(), gestes: a.type === 'arme' ? 3 : 0, geste: Date.now() + 1.6 * TICK });
   if (!change) return;
   log(`${j.nom} : arme ${n + 1}/${partie.armes.length}, ${a.nom}`);
   await dire('small', `#${j.canal}`, `Arme ${n + 1}/${partie.armes.length} : ${a.nom}`);
@@ -338,7 +352,7 @@ async function boucle() {
     if (!/^\d+$/.test(canal) || etat !== 'playing') continue;
     presents.add(+canal);
     const j = joueurs.get(+canal);
-    if (!j) joueurs.set(+canal, { canal: +canal, nom, niveau: -1, recu: [], echecs: 0, attente: 0, recharge: 0, aVerifier: false });
+    if (!j) joueurs.set(+canal, { canal: +canal, nom, niveau: -1, recu: [], echecs: 0, attente: 0, recharge: 0, aVerifier: false, gestes: 0, geste: 0 });
     else j.nom = nom;
   }
   for (const c of joueurs.keys()) if (!presents.has(c)) joueurs.delete(c);
@@ -346,10 +360,14 @@ async function boucle() {
   if (config.entrainement && tour % 4 === 2) await entrainer();
   if (partie.gagnant) return terminer();
   const tous = [...joueurs.values()];
-  for (const j of tous) if (j.niveau !== niveau(j)) await equiper(j);
-  const aVoir = tous.filter((j) => j.aVerifier);
-  if (!aVoir.length && tous.length) aVoir.push(tous[tour % tous.length]);
-  for (const j of aVoir) if (j.niveau === niveau(j)) await verifier(j);
+  const calmes = tous.filter((j) => !j.gestes);                         // pas de vérification pendant que quelqu'un sort son arme
+  for (const j of tous) {
+    if (j.niveau !== niveau(j)) await equiper(j);
+    else if (j.gestes) await degainer(j);
+  }
+  const aVoir = calmes.filter((j) => j.aVerifier);
+  if (!aVoir.length && calmes.length) aVoir.push(calmes[tour % calmes.length]);
+  for (const j of aVoir) if (j.niveau === niveau(j) && !j.gestes) await verifier(j);
 }
 
 async function principal() {
