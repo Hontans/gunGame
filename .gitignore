@@ -1,0 +1,15 @@
+# liste blanche : jamais les fichiers du jeu / du sandbox (exe, dll, journaux)
+*
+!.gitignore
+!.gitattributes
+!CLAUDE.md
+!gungame.js
+!config.json
+!armes.json
+!lancer_gungame.bat
+!test/
+!test/test.js
+!launcher/
+!launcher/sandbox_data/
+!launcher/sandbox_data/server.cfg
+!launcher/sandbox_data/gamemodes.json

@@ -1,0 +1,15 @@
+{
+  "free_for_all": {
+    "submode": "banish_mode",
+    "respawn_delay": 5,
+    "min_spawn_distance": 15,
+    "spawn_cooldown": 10,
+    "first_spawn": "stock",
+    "kill_limit": 50,
+    "match_minutes": 120,
+    "spawn_shot_minutes": 99,
+    "ai": true,
+    "random_loadouts": false,
+    "dropped_weapon_seconds": 30
+  }
+}

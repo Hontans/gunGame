@@ -1,0 +1,7 @@
+{
+  "kills": 50,
+  "minutes": 120,
+  "respawn_secondes": 5,
+  "trousse_de_soin": true,
+  "munitions_infinies": true
+}
