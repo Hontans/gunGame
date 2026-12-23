@@ -28,9 +28,9 @@ Avec `entrainement: true` et un seul joueur présent, le script pose une cible d
 - Équipement gardé au respawn et repris au match suivant (vu dans les journaux du 22/12).
 
 ## Vérifié sur le vrai serveur (23/12/2026)
-Serveur trouvé, première arme donnée à l'arrivée, 50 kills et 120 minutes acceptés, cible posée, tuée par le joueur et retirée.
+Serveur trouvé, première arme donnée à l'arrivée, 50 kills et 120 minutes acceptés, 22 cibles d'entraînement tuées de suite, chacune a donné l'arme suivante en une à deux secondes (armes à feu, mêlée, Bomb Lance, dynamite, Frag Bomb).
 
 ## Pas encore vérifié en jeu
 - L'affichage des messages à l'écran, un vrai kill entre deux joueurs.
-- Les kills à la dynamite et à la Frag Bomb comptent-ils pour le lanceur ? Sinon, le joueur reste bloqué sur cette arme : la retirer de `armes.json`.
+- Entre joueurs, les kills à la dynamite et à la Frag Bomb comptent-ils pour le lanceur (l'entraînement ne le prouve pas) ? Sinon, le joueur reste bloqué sur cette arme : la retirer de `armes.json`.
 - Armes de jet : le script les recharge toutes les 10 s (`recharge`), à ajuster. Non incluses, faute de savoir si le kill est compté : feu, poison, pièges, Flare Pistol, abeilles.
