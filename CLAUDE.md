@@ -26,14 +26,15 @@ Coupé depuis le 23/12 (test fini). Avec `entrainement: true` dans `config.json`
 - Connecteur hunt-sandbox : `games`, `run`, `inspect`, `where`... marchent sur tout serveur en donnant son `pid`. `server_gui` et `tail_log` visent toujours le launcher du prop hunt.
 - Dépôt public `Hontans/gunGame` : `.gitignore` est une liste blanche. Jamais les fichiers du jeu ou du sandbox (exe, dll, journaux), ni d'adresse IP ou de pseudo.
 - Équipement gardé au respawn et repris au match suivant (vu dans les journaux du 22/12).
-- `loadout swap` montre la nouvelle arme sans la sortir : ni tir ni visée. Le script envoie donc deux fois `signal player #<canal> bafe7cfe-47dd-46b2-952c-e4d0f8a2ff15` (CinematicModeToggle) à 0,4 s d'écart ou plus : le chasseur lâche ses armes, puis les reprend et sort la sienne. Un signal perdu laisse l'arme au sol : le script vérifie et en renvoie un. Outils et explosifs : le joueur les sort avec leur touche.
-- Sans effet sur ce blocage : `cl_autoequip`, `respawn ... in place`, `RemovePickup`, les signaux de changement d'arme (machines côté joueur).
+- `loadout swap` montre la nouvelle arme sans la sortir : après un kill, le joueur change d'arme à la main avant de tirer. Sylvain préfère ça (24/12) à la sortie automatique essayée le 23/12 (signal CinematicModeToggle, commit b76dbe8) : ne pas la remettre.
+- Munitions : `g_unlimitedAmmo` vaut 0, réglé par le script. À 1 le chargeur ne se vide jamais, à 2 la réserve non plus (lu dans GameHunt.dll) : aucune valeur ne remplit seulement la réserve. Le script le fait toutes les 10 s avec `replenish #<canal> 2be90050-a188-a388-e705-194dad39319b` (resupply_ammo_completely). `restock` remplit aussi le chargeur : gardé pour les armes de jet et les consommables, toutes les 10 s.
+- Armes des morts : à sa mort, le joueur reçoit `loadout next` (arme de son niveau à son retour) et l'arme qu'il a lâchée (`ffa dropped`) est retirée avec `levelprobe remove`.
 
 ## Vérifié sur le vrai serveur (23/12/2026)
 Serveur trouvé, première arme donnée à l'arrivée, 50 kills et 120 minutes acceptés, 22 cibles d'entraînement tuées de suite, chacune a donné l'arme suivante en une à deux secondes (armes à feu, mêlée, Bomb Lance, dynamite, Frag Bomb). `match end` recharge la carte, le joueur revient tout seul et reçoit la première arme d'une nouvelle liste.
 
 ## Pas encore vérifié en jeu
-- L'arme sortie toute seule par le script : la suite de commandes a été essayée à la main sur le vrai serveur (tir réussi), pas encore par le script lui-même.
-- Un vrai kill entre deux joueurs, et l'annonce du gagnant à 50 kills suivie de la relance (testée en deux morceaux seulement).
+- Nouvelles munitions (recharger, réserve qui ne se vide pas) : à confirmer en tirant. Retrait de l'arme d'un mort et retour avec la bonne arme : essayés à la main sur le vrai serveur le 24/12, pas encore par le script.
+- L'annonce du gagnant à 50 kills suivie de la relance (testée en deux morceaux seulement). Les vrais kills entre deux joueurs marchent (24/12, 21 kills).
 - Entre joueurs, les kills à la dynamite et à la Frag Bomb comptent-ils pour le lanceur (l'entraînement ne le prouve pas) ? Sinon, le joueur reste bloqué sur cette arme : la retirer de `armes.json`.
-- Armes de jet : le script les recharge toutes les 10 s (`recharge`), à ajuster. Non incluses, faute de savoir si le kill est compté : feu, poison, pièges, Flare Pistol, abeilles.
+- Armes de jet et consommables : rechargés toutes les 10 s, à ajuster. Non incluses, faute de savoir si le kill est compté : feu, poison, pièges, Flare Pistol, abeilles.

@@ -89,6 +89,7 @@ function evenement(ligne) {
   if (!m) return null;
   let e;
   if ((e = m[1].match(/^'(.*)' killed '(.*)' \((\d+) kills\)$/))) return { type: 'kill', nom: e[1], victime: e[2], kills: +e[3] };
+  if ((e = m[1].match(/^'(.*)' died with no player's hit$/))) return { type: 'mort', nom: e[1] };
   if ((e = m[1].match(/^respawn '(.*)' at '/))) return { type: 'respawn', nom: e[1] };
   if ((e = m[1].match(/^match on '(.*)', compound .*, kill limit (\d+), ([\d.]+) minutes$/))) return { type: 'debut', carte: e[1], limite: +e[2], minutes: +e[3] };
   if ((e = m[1].match(/^match over \((.*)\); scores:$/))) return { type: 'fin', raison: e[1] };
@@ -108,6 +109,9 @@ function inventaire(texte) {
   return objets;
 }
 const estTrousse = (o) => /FirstAidKit/.test(o);
+
+// Les numéros d'entité des armes de l'équipement, pour les retrouver au sol quand le joueur meurt.
+const numeros = (texte) => [...texte.split(/^list 1:/m)[0].matchAll(/^\s+slot \d+ index \d+: (\S+?)#(\d+)/gm)].filter((m) => !/Fists$/.test(m[1])).map((m) => m[2]);
 
 // ------------------------------------------------------------ partie
 
@@ -196,24 +200,56 @@ function remplacer(n) {
   for (const j of joueurs.values()) if (j.niveau === n) j.niveau = -1;
 }
 
-// « loadout swap » montre la nouvelle arme sans la sortir : ni tir ni visée tant que le joueur n'a pas changé d'arme à la main.
-// Le signal CinematicModeToggle de son chasseur lui fait lâcher ses armes, le même signal les lui rend : le jeu ressort alors l'arme pour de bon.
-const lacherOuReprendre = (j) => cmd(`signal player #${j.canal} bafe7cfe-47dd-46b2-952c-e4d0f8a2ff15`);
+// Une balle tirée est une balle en moins et il faut recharger ; seule la réserve ne se vide pas (g_unlimitedAmmo, lui, remplit le chargeur).
+const RESERVE = '2be90050-a188-a388-e705-194dad39319b';                 // préréglage du jeu « resupply_ammo_completely »
+const reglerMunitions = () => cmd('cvar g_unlimitedAmmo 0');
 
-// Trois gestes espacés d'au moins 0,4 s (essayé avec succès à cette vitesse, pas plus vite) : lâcher, reprendre, puis vérifier que l'arme n'est pas restée au sol.
-async function degainer(j) {
-  if (Date.now() < j.geste) return;
-  j.geste = Date.now() + 1.6 * TICK;
-  if (--j.gestes) return lacherOuReprendre(j);
-  const r = await cmd(`loadout show #${j.canal}`);
-  if (!/^error/.test(r) && !inventaire(r).some((o) => j.recu.includes(o))) await lacherOuReprendre(j);
+// Un mort revient avec l'arme de son niveau, donc celle qu'il a lâchée peut disparaître avant qu'on la ramasse.
+async function preparerRetour(j) {
+  const n = niveau(j);
+  if (j.prevu === n) return;
+  const r = await cmd(`loadout next #${j.canal} ${kit(partie.armes[n])}`);
+  if (/^error/.test(r)) log(`${j.nom} : arme du retour refusée :`, r.trim().slice(0, 200));
+  else j.prevu = n;
+}
+
+async function mourir(j) {
+  j.auSol = { numeros: j.numeros, fin: Date.now() + 16 * TICK };
+  j.numeros = [];
+  await preparerRetour(j);
+}
+
+async function ramasserArmes(morts) {
+  const auSol = new Set([...(await cmd('ffa dropped')).matchAll(/^(\d+) \S+: /gm)].map((m) => m[1]));
+  for (const j of morts) {
+    for (const n of j.auSol.numeros.filter((n) => auSol.has(n))) await cmd(`levelprobe remove ${n}`);
+    j.auSol.numeros = j.auSol.numeros.filter((n) => !auSol.has(n));
+    if (!j.auSol.numeros.length || Date.now() > j.auSol.fin) j.auSol = null;
+  }
+}
+
+// Il est revenu avec l'arme préparée à sa mort : rien à changer, sauf si le jeu lui a rendu l'ancienne.
+async function accueillir(j) {
+  const n = j.prevu, ancien = j.niveau;
+  j.prevu = null;
+  if (n !== niveau(j)) return;
+  const r = await cmd(`loadout show #${j.canal}`), recu = inventaire(r).filter((o) => !estTrousse(o));
+  if (/^error/.test(r) || !recu.length || (ancien !== n && recu.every((o) => j.recu.includes(o)))) return;
+  Object.assign(j, { niveau: n, recu, numeros: numeros(r), echecs: 0, recharge: Date.now() });
+  if (ancien !== n) await annoncer(j);
+}
+
+async function annoncer(j) {
+  const a = partie.armes[j.niveau];
+  log(`${j.nom} : arme ${j.niveau + 1}/${partie.armes.length}, ${a.nom}`);
+  await dire('small', `#${j.canal}`, `Arme ${j.niveau + 1}/${partie.armes.length} : ${a.nom}`);
 }
 
 async function equiper(j) {
   if (Date.now() < j.attente) return;
   const sante = await cmd(`health #${j.canal}`);
-  if (!/\(hunter \d+[),]/.test(sante) || !/alive/.test(sante)) return;   // mort : on réessaie à son retour
-  if (j.gestes === 2) { j.gestes = 0; await lacherOuReprendre(j); }     // un kill entre les deux gestes : l'arme d'avant est encore au sol
+  if (!/\(hunter \d+[),]/.test(sante)) return;
+  if (!/alive/.test(sante)) return preparerRetour(j);                    // mort : il aura la bonne arme à son retour
   const n = niveau(j), a = partie.armes[n];
   const r = await cmd(`loadout swap #${j.canal} ${kit(a)}`);
   const recu = inventaire(r).filter((o) => !estTrousse(o));
@@ -225,21 +261,25 @@ async function equiper(j) {
     return;
   }
   const change = j.niveau !== n;
-  Object.assign(j, { niveau: n, recu, echecs: 0, recharge: Date.now(), gestes: a.type === 'arme' ? 3 : 0, geste: Date.now() + 1.6 * TICK });
-  if (!change) return;
-  log(`${j.nom} : arme ${n + 1}/${partie.armes.length}, ${a.nom}`);
-  await dire('small', `#${j.canal}`, `Arme ${n + 1}/${partie.armes.length} : ${a.nom}`);
+  Object.assign(j, { niveau: n, recu, numeros: numeros(r), echecs: 0, recharge: Date.now() });
+  if (change) await annoncer(j);
 }
 
 // Rend la bonne arme à qui l'a perdue, a ramassé celle d'un autre ou a lancé sa dernière dynamite.
 async function verifier(j) {
+  const retour = j.aVerifier;
   j.aVerifier = false;
   const r = await cmd(`loadout show #${j.canal}`);
   if (/^error/.test(r)) return;
   const objets = inventaire(r);
   const bon = objets.some((o) => j.recu.includes(o)) && objets.every((o) => j.recu.includes(o) || estTrousse(o));
-  if (!bon) return equiper(j);
-  if (partie.armes[j.niveau].recharge && Date.now() - j.recharge > 40 * TICK) { j.recharge = Date.now(); await cmd(`restock #${j.canal}`); }
+  const a = partie.armes[j.niveau], aLancer = a.recharge || a.type === 'consommable', attendre = Date.now() - j.recharge <= 40 * TICK;
+  if (!bon) return !retour && aLancer && attendre && objets.every(estTrousse) ? undefined : equiper(j);    // tout lancé : la suite arrive toutes les 10 s
+  j.numeros = numeros(r);
+  if (attendre) return;
+  j.recharge = Date.now();
+  if (aLancer) await cmd(`restock #${j.canal}`);
+  else if (config.munitions_infinies) await cmd(`replenish #${j.canal} ${RESERVE}`);
 }
 
 async function traiter(e) {
@@ -249,6 +289,7 @@ async function traiter(e) {
     partie.attendDebut = false;
     sauver();
     log(`match sur ${e.carte}, premier à ${config.kills} kills`);
+    await reglerMunitions();                                            // server.cfg peut l'avoir changé au démarrage de la carte
     if (e.limite !== LIMITE_JEU || e.minutes !== config.minutes) log(`ATTENTION : le jeu annonce une limite de ${e.limite} kills et ${e.minutes} minutes au lieu de ${LIMITE_JEU} et ${config.minutes}`);
     await dire('big', 'all', `GUN GAME : premier à ${config.kills} kills`);
   } else if (e.type === 'fin') {
@@ -262,8 +303,11 @@ async function traiter(e) {
     partie.commencee = true;
     noterKills(e.nom, e.kills);
     log(`${e.nom} tue ${e.victime} (${e.kills}/${partie.armes.length})`);
+    for (const j of joueurs.values()) if (j.nom === e.victime) await mourir(j);
+  } else if (e.type === 'mort') {
+    for (const j of joueurs.values()) if (j.nom === e.nom) await mourir(j);
   } else if (e.type === 'respawn') {
-    for (const j of joueurs.values()) if (j.nom === e.nom) j.aVerifier = true;
+    for (const j of joueurs.values()) if (j.nom === e.nom) { if (j.prevu != null) await accueillir(j); j.aVerifier = true; }
   }
 }
 
@@ -331,7 +375,7 @@ async function connecter() {
   journal = new Journal(path.join(json(path.join(LAUNCHER, 'hunt_sandbox_launcher.json')).sandboxDir, 'USER_server', 'sandbox.log'));
   log('serveur trouvé, pid', pid);
   if (!reprendre()) nouvellePartie();
-  await cmd(`cvar g_unlimitedAmmo ${config.munitions_infinies ? 1 : 0}`);
+  await reglerMunitions();
   dernierPid = pid;
   return true;
 }
@@ -352,22 +396,19 @@ async function boucle() {
     if (!/^\d+$/.test(canal) || etat !== 'playing') continue;
     presents.add(+canal);
     const j = joueurs.get(+canal);
-    if (!j) joueurs.set(+canal, { canal: +canal, nom, niveau: -1, recu: [], echecs: 0, attente: 0, recharge: 0, aVerifier: false, gestes: 0, geste: 0 });
+    if (!j) joueurs.set(+canal, { canal: +canal, nom, niveau: -1, recu: [], echecs: 0, attente: 0, recharge: 0, aVerifier: false, numeros: [], prevu: null, auSol: null });
     else j.nom = nom;
   }
   for (const c of joueurs.keys()) if (!presents.has(c)) joueurs.delete(c);
   if (tour % 4 === 0) await lireScores();
   if (config.entrainement && tour % 4 === 2) await entrainer();
   if (partie.gagnant) return terminer();
-  const tous = [...joueurs.values()];
-  const calmes = tous.filter((j) => !j.gestes);                         // pas de vérification pendant que quelqu'un sort son arme
-  for (const j of tous) {
-    if (j.niveau !== niveau(j)) await equiper(j);
-    else if (j.gestes) await degainer(j);
-  }
-  const aVoir = calmes.filter((j) => j.aVerifier);
-  if (!aVoir.length && calmes.length) aVoir.push(calmes[tour % calmes.length]);
-  for (const j of aVoir) if (j.niveau === niveau(j) && !j.gestes) await verifier(j);
+  const tous = [...joueurs.values()], morts = tous.filter((j) => j.auSol);
+  if (morts.length) await ramasserArmes(morts);
+  for (const j of tous) if (j.niveau !== niveau(j)) await equiper(j);
+  const aVoir = tous.filter((j) => j.aVerifier);
+  if (!aVoir.length && tous.length) aVoir.push(tous[tour % tous.length]);
+  for (const j of aVoir) if (j.niveau === niveau(j)) await verifier(j);
 }
 
 async function principal() {
