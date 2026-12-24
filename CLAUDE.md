@@ -26,7 +26,7 @@ Coupé depuis le 23/12 (test fini). Avec `entrainement: true` dans `config.json`
 - Connecteur hunt-sandbox : `games`, `run`, `inspect`, `where`... marchent sur tout serveur en donnant son `pid`. `server_gui` et `tail_log` visent toujours le launcher du prop hunt.
 - Dépôt public `Hontans/gunGame` : `.gitignore` est une liste blanche. Jamais les fichiers du jeu ou du sandbox (exe, dll, journaux), ni d'adresse IP ou de pseudo.
 - Équipement gardé au respawn et repris au match suivant (vu dans les journaux du 22/12).
-- `loadout swap` montre la nouvelle arme sans la sortir : après un kill, le joueur change d'arme à la main avant de tirer. Sylvain préfère ça (24/12) à la sortie automatique essayée le 23/12 (signal CinematicModeToggle, commit b76dbe8) : ne pas la remettre.
+- `loadout swap` montre la nouvelle arme sans la sortir : après un kill, le joueur change d'arme à la main avant de tirer. C'est voulu (choix du 24/12), au lieu de la sortie automatique essayée le 23/12 (signal CinematicModeToggle, commit b76dbe8) : ne pas la remettre.
 - Munitions : `g_unlimitedAmmo` vaut 0, réglé par le script. À 1 le chargeur ne se vide jamais, à 2 la réserve non plus (lu dans GameHunt.dll) : aucune valeur ne remplit seulement la réserve. Le script le fait toutes les 10 s avec `replenish #<canal> 2be90050-a188-a388-e705-194dad39319b` (resupply_ammo_completely). `restock` remplit aussi le chargeur : gardé pour les armes de jet et les consommables, toutes les 10 s.
 - Armes des morts : à sa mort, le joueur reçoit `loadout next` (arme de son niveau à son retour) et l'arme qu'il a lâchée (`ffa dropped`) est retirée avec `levelprobe remove`.
 
