@@ -250,6 +250,10 @@ async function equiper(j) {
   const sante = await cmd(`health #${j.canal}`);
   if (!/\(hunter \d+[),]/.test(sante)) return;
   if (!/alive/.test(sante)) return preparerRetour(j);                    // mort : il aura la bonne arme à son retour
+  if (j.prevu === niveau(j)) {                                          // déjà revenu, avant que le journal ne le dise
+    await accueillir(j);
+    if (j.niveau === niveau(j)) return;
+  }
   const n = niveau(j), a = partie.armes[n];
   const r = await cmd(`loadout swap #${j.canal} ${kit(a)}`);
   const recu = inventaire(r).filter((o) => !estTrousse(o));

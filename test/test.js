@@ -61,7 +61,7 @@ const recevoir = (j, objets) => { j.objets = objets; j.entite = jeu.entites += 1
 const entrer = (canal, nom) => jeu.joueurs.set(canal, { nom, entite: jeu.entites += 10, etat: 'playing', kills: 0, vivant: true, objets: ['1rWP0001KitDuJoueur', '4cConsumableWC0001Vitality'] });
 const tuer = (a, b) => { const j = jeu.joueurs.get(a); j.kills++; ffa(`'${j.nom}' killed '${jeu.joueurs.get(b).nom}' (${j.kills} kills)`); };
 const mourir = (c) => { const j = jeu.joueurs.get(c); j.vivant = false; j.objets.filter((o) => /^1/.test(o)).forEach((o, i) => jeu.sol.set(j.entite + i, o)); j.objets = j.objets.filter((o) => !/^1/.test(o)); };
-const revivre = (c) => { const j = jeu.joueurs.get(c); j.vivant = true; if (j.prochain) recevoir(j, j.prochain); j.prochain = null; ffa(`respawn '${j.nom}' at 'point 9' after 5.2 s`); };
+const revivre = (c) => { const j = jeu.joueurs.get(c); j.vivant = true; if (j.prochain) recevoir(j, j.prochain); j.prochain = null; setTimeout(() => ffa(`respawn '${j.nom}' at 'point 9' after 5.2 s`), 60); };     // le journal le dit un peu après
 const debut = () => { jeu.match = true; ffa(`match on 'civilwar', compound com_g_BanishModeCompound-1, ring 200 m, kill limit ${KILLS + 1}, 120.0 minutes`); };
 
 let enfant, sortie = '';

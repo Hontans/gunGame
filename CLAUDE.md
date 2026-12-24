@@ -33,8 +33,10 @@ Coupé depuis le 23/12 (test fini). Avec `entrainement: true` dans `config.json`
 ## Vérifié sur le vrai serveur (23/12/2026)
 Serveur trouvé, première arme donnée à l'arrivée, 50 kills et 120 minutes acceptés, 22 cibles d'entraînement tuées de suite, chacune a donné l'arme suivante en une à deux secondes (armes à feu, mêlée, Bomb Lance, dynamite, Frag Bomb). `match end` recharge la carte, le joueur revient tout seul et reçoit la première arme d'une nouvelle liste.
 
+Le 24/12, à deux joueurs : vrais kills, arme du mort retirée du sol, retour avec l'arme de son niveau. Les kills à la dynamite comptent pour le lanceur, même s'il est mort entre-temps.
+
 ## Pas encore vérifié en jeu
-- Nouvelles munitions (recharger, réserve qui ne se vide pas) : à confirmer en tirant. Retrait de l'arme d'un mort et retour avec la bonne arme : essayés à la main sur le vrai serveur le 24/12, pas encore par le script.
-- L'annonce du gagnant à 50 kills suivie de la relance (testée en deux morceaux seulement). Les vrais kills entre deux joueurs marchent (24/12, 21 kills).
-- Entre joueurs, les kills à la dynamite et à la Frag Bomb comptent-ils pour le lanceur (l'entraînement ne le prouve pas) ? Sinon, le joueur reste bloqué sur cette arme : la retirer de `armes.json`.
+- Nouvelles munitions (recharger, réserve qui ne se vide pas) : à confirmer par les joueurs.
+- L'annonce du gagnant à 50 kills suivie de la relance (testée en deux morceaux seulement).
+- Un kill à la Frag Bomb entre joueurs compte-t-il pour le lanceur ? Sinon, le joueur reste bloqué sur cette arme : la retirer de `armes.json`.
 - Armes de jet et consommables : rechargés toutes les 10 s, à ajuster. Non incluses, faute de savoir si le kill est compté : feu, poison, pièges, Flare Pistol, abeilles.
